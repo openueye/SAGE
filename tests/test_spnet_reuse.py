@@ -1,4 +1,6 @@
 import json
+from pathlib import Path, PurePosixPath
+
 import numpy as np
 import pytest
 import torch
@@ -6,6 +8,8 @@ import torch
 from sage.data.providers.spnet import (
     SPNetFrameGrid,
     SPNetIdentity,
+    SPNET_TRACKED_FILES,
+    _read_spnet_source_tree,
     derive_spnet_grid,
     predict_spnet_evidence,
     predict_spnet_evidence_bundle,
@@ -261,3 +265,19 @@ def test_refinement_without_structure_manifest_falls_back_online(tmp_path) -> No
         checkpoint,
         source_checkpoint_sha256=sha256_file(checkpoint),
     ) is None
+
+
+def _write_spnet_tree(root: Path, content: bytes) -> None:
+    for label in SPNET_TRACKED_FILES:
+        path = root.joinpath(*PurePosixPath(label).parts[1:])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+
+def test_spnet_source_tree_digest_tracks_on_disk_edits(tmp_path) -> None:
+    root = tmp_path / "SPNet"
+    _write_spnet_tree(root, b"first")
+    _, _, before = _read_spnet_source_tree(root)
+    _write_spnet_tree(root, b"second")
+    _, _, after = _read_spnet_source_tree(root)
+    assert after != before

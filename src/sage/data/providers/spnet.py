@@ -385,14 +385,11 @@ def default_spnet_source_root() -> Path:
     return root
 
 
-_SOURCE_TREE_CACHE: dict[Path, tuple[Path, dict[str, bytes], str]] = {}
-
-
 def _read_spnet_source_tree(source_root: Path | None = None) -> tuple[Path, dict[str, bytes], str]:
     root = (source_root or default_spnet_source_root()).resolve()
-    cached = _SOURCE_TREE_CACHE.get(root)
-    if cached is not None:
-        return cached
+    # Re-read on every call: the tree is ~100 KB, so the caching that used to
+    # sit here saved nothing but silently served stale bytes/digest after an
+    # on-disk edit (a247d92 regression).
     contents: dict[str, bytes] = {}
     for label in SPNET_TRACKED_FILES:
         path = root.joinpath(*PurePosixPath(label).parts[1:])
@@ -403,9 +400,7 @@ def _read_spnet_source_tree(source_root: Path | None = None) -> tuple[Path, dict
         except OSError as exc:
             raise ValueError(f"Cannot read SPNet tracked source: {path}") from exc
     files = tuple((label, contents[label]) for label in SPNET_TRACKED_FILES)
-    result = (root, contents, _sha256_labeled_content(files))
-    _SOURCE_TREE_CACHE[root] = result
-    return result
+    return root, contents, _sha256_labeled_content(files)
 
 
 def verify_spnet_source_tree(source_root: Path | None = None) -> tuple[Path, str]:
