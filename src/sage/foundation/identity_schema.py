@@ -5,6 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 
+from .hashing import is_hex_digest
+
 
 _DEPENDENCY_FIELDS = {
     "renderer": {

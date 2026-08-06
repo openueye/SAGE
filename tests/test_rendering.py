@@ -59,6 +59,17 @@ def test_legacy_repository_renderer_identity_is_rejected() -> None:
     assert set(_DEPENDENCY_FIELDS["renderer"]) == {"pip-package"}
 
 
+def test_environment_locks_requires_sha256_digests() -> None:
+    from sage.foundation.identity_schema import _valid_environment_locks
+
+    valid = {"environment.yml": "a" * 64, "conda-lock.yml": "b" * 64}
+    assert _valid_environment_locks(valid)
+    assert not _valid_environment_locks(
+        {"environment.yml": "a" * 64, "conda-lock.yml": "not-a-digest"}
+    )
+    assert not _valid_environment_locks({"environment.yml": "a" * 64})
+
+
 def test_renderer_identity_records_cuda_arch_build_input(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
