@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import torch
 from torch.nn import functional as F
 
-from ..engine.losses import alpha_normalized_depth
+from ..engine.losses import _zero, alpha_normalized_depth
 from ..foundation.contracts import CameraIntrinsics, DenseGeometryPrior
 from .dense_geometry_config import DenseGeometryPolicy, DensePriorPolicy
 
@@ -79,15 +79,6 @@ def _camera_points(
         ),
         dim=2,
     )
-
-
-def _zero(reference: torch.Tensor) -> torch.Tensor:
-    safe = torch.where(
-        torch.isfinite(reference),
-        reference,
-        torch.zeros_like(reference),
-    )
-    return safe.sum() * 0
 
 
 def _depth_normals(

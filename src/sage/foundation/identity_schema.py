@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-import hashlib
-import json
 
 
 _DEPENDENCY_FIELDS = {
@@ -153,12 +151,7 @@ def _valid_environment_locks(value: object) -> bool:
     return (
         isinstance(value, dict)
         and set(value) == {"environment.yml", "conda-lock.yml"}
-        and all(
-            isinstance(digest, str)
-            and len(digest) == 64
-            and all(character in "0123456789abcdef" for character in digest)
-            for digest in value.values()
-        )
+        and all(is_hex_digest(digest, 64) for digest in value.values())
     )
 
 
@@ -177,12 +170,6 @@ def validate_dataset_identity(checkpoint_snapshot: object, current: object) -> N
         raise ValueError("Dataset identity snapshot must be an object")
     recorded = checkpoint_snapshot.get("input", checkpoint_snapshot)
     validate_core_identity_match(recorded, current)
-
-
-def _canonical_identity_sha256(value: object) -> str:
-    return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
 
 
 __all__ = [

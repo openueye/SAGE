@@ -2,44 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 import numpy as np
 import torch
 from torch.nn import functional as F
 
-from ..data.providers.spnet import DenseSPNetProvider
 from ..foundation.contracts import (
     DenseGeometryPrior,
     DensePriorDiagnostics,
     DepthEvidence,
     MappingObservation,
     SourceType,)
-from ..core_input import MappingFrame
 from .dense_geometry_config import (
     DENSE_ALIGNMENT_NONWORSENING_V2,
     DensePriorPolicy,
 )
-
-
-def prepare_dense_priors(
-    frames: tuple[MappingFrame, ...],
-    provider: DenseSPNetProvider,
-    policy: DensePriorPolicy,
-    *,
-    progress_callback: Callable[[int, int, MappingFrame], None] | None = None,
-) -> dict[int, DenseGeometryPrior]:
-    """Materialize aligned dense priors before a Gaussian model occupies CUDA."""
-    priors: dict[int, DenseGeometryPrior] = {}
-    for completed, frame in enumerate(frames, start=1):
-        priors[frame.index] = build_dense_geometry_prior(
-            provider.dense_evidence_for(frame),
-            frame.mapping,
-            policy,
-        )
-        if progress_callback is not None:
-            progress_callback(completed, len(frames), frame)
-    return priors
 
 
 def _weighted_median(values: np.ndarray, weights: np.ndarray) -> float:

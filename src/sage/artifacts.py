@@ -9,6 +9,7 @@ import torch
 
 from .data.providers.spnet import validate_spnet_identity_payload
 from .input.identity import InputIdentities
+from .foundation.hashing import is_hex_digest
 from .foundation.identity_schema import DependencyIdentity, _valid_environment_locks
 from .foundation.artifact_versions import (
     APPEARANCE_REFINEMENT_CHECKPOINT_VERSION,
@@ -111,14 +112,6 @@ _DIAGNOSTIC_FIELDS = {
         "below_a0_fraction",
     },
 }
-
-
-def _is_hex_digest(value: object, length: int) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == length
-        and all(character in "0123456789abcdef" for character in value)
-    )
 
 
 def _validate_commit(commit: object) -> None:
@@ -364,8 +357,8 @@ def _validate_dense_prior(
             not isinstance(cache, dict)
             or set(cache) != expected_cache
             or cache.get("schema_version") != "sage-dense-spnet-reuse-v1"
-            or not _is_hex_digest(cache.get("source_manifest_sha256"), 64)
-            or not _is_hex_digest(cache.get("cache_sha256"), 64)
+            or not is_hex_digest(cache.get("source_manifest_sha256"), 64)
+            or not is_hex_digest(cache.get("cache_sha256"), 64)
             or not isinstance(cached_indices, list)
             or cached_indices != sorted(set(cached_indices))
             or any(index not in indices for index in cached_indices)
@@ -414,8 +407,8 @@ def _validate_refinement(value: object) -> None:
         value["schema_version"] != APPEARANCE_REFINEMENT_SCHEMA
         or value["schema_version"] != config.schema_version
         or value["source_checkpoint_version"] not in SOURCE_CHECKPOINT_VERSIONS
-        or not _is_hex_digest(value["source_checkpoint_sha256"], 64)
-        or not _is_hex_digest(value["refinement_config_sha256"], 64)
+        or not is_hex_digest(value["source_checkpoint_sha256"], 64)
+        or not is_hex_digest(value["refinement_config_sha256"], 64)
         or value["optimized_parameters"]
         != list(config.optimized_parameters)
         or value["iteration_count"] != config.iterations
@@ -440,8 +433,8 @@ def _validate_refinement(value: object) -> None:
         }
         or not isinstance(producer["repository"], str)
         or not isinstance(producer["worktree_dirty"], bool)
-        or not _is_hex_digest(producer["commit"], 40)
-        or not _is_hex_digest(producer["source_state_sha256"], 64)
+        or not is_hex_digest(producer["commit"], 40)
+        or not is_hex_digest(producer["source_state_sha256"], 64)
         or value["publication_ready"] is not True
         or value["nuisance_parameters"]
         != list(config.nuisance_parameters)
@@ -493,7 +486,7 @@ def _validate_common_checkpoint(payload: dict[str, object]) -> None:
         not isinstance(producer, dict)
         or set(producer) != {"repository", "commit", "worktree_dirty"}
         or not isinstance(producer["repository"], str)
-        or not _is_hex_digest(producer["commit"], 40)
+        or not is_hex_digest(producer["commit"], 40)
         or not isinstance(producer["worktree_dirty"], bool)
     ):
         raise ValueError("SAGE checkpoint producer identity is invalid")

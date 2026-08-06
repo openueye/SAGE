@@ -16,6 +16,7 @@ import torch
 from torch.nn import functional as F
 
 from ...engine.model_registry import ModelRegistry, default_registry_path
+from ...foundation.hashing import is_hex_digest
 from ...foundation.config import (
     NATIVE_FULL_FRAME_PAD_CROP_V1,
     SPNetOnlineConfig,
@@ -45,10 +46,7 @@ def _load_source_identity_lock() -> dict[str, object]:
         if not isinstance(payload[name], str) or not payload[name]:
             raise RuntimeError(f"SPNet source identity lock {name} is invalid")
     for name, length in (("commit", 40), ("tracked_tree_sha256", 64)):
-        value = payload[name]
-        if not isinstance(value, str) or len(value) != length or any(
-            character not in "0123456789abcdef" for character in value
-        ):
+        if not is_hex_digest(payload[name], length):
             raise RuntimeError(f"SPNet source identity lock {name} is invalid")
     tracked_files = payload["tracked_files"]
     if not isinstance(tracked_files, list) or not tracked_files:
@@ -95,14 +93,6 @@ class SPNetGrid:
         expected_width = ((self.native_width + SPNET_ALIGNMENT - 1) // SPNET_ALIGNMENT) * SPNET_ALIGNMENT
         if (self.network_height, self.network_width) != (expected_height, expected_width):
             raise ValueError("SPNet network grid must be the aligned native ceiling")
-
-    @property
-    def native_size(self) -> tuple[int, int]:
-        return self.native_height, self.native_width
-
-    @property
-    def network_size(self) -> tuple[int, int]:
-        return self.network_height, self.network_width
 
     @property
     def pad_bottom(self) -> int:
@@ -287,12 +277,7 @@ def validate_spnet_identity_payload(
         ("source_content_sha256", 64),
         ("source_commit", 40),
     ):
-        digest = value[name]
-        if (
-            not isinstance(digest, str)
-            or len(digest) != length
-            or any(character not in "0123456789abcdef" for character in digest)
-        ):
+        if not is_hex_digest(value[name], length):
             raise ValueError(f"SPNet provider identity {name} is invalid")
     try:
         depth_scale_m = float(value["depth_scale_m"])
@@ -400,8 +385,14 @@ def default_spnet_source_root() -> Path:
     return root
 
 
+_SOURCE_TREE_CACHE: dict[Path, tuple[Path, dict[str, bytes], str]] = {}
+
+
 def _read_spnet_source_tree(source_root: Path | None = None) -> tuple[Path, dict[str, bytes], str]:
     root = (source_root or default_spnet_source_root()).resolve()
+    cached = _SOURCE_TREE_CACHE.get(root)
+    if cached is not None:
+        return cached
     contents: dict[str, bytes] = {}
     for label in SPNET_TRACKED_FILES:
         path = root.joinpath(*PurePosixPath(label).parts[1:])
@@ -412,7 +403,9 @@ def _read_spnet_source_tree(source_root: Path | None = None) -> tuple[Path, dict
         except OSError as exc:
             raise ValueError(f"Cannot read SPNet tracked source: {path}") from exc
     files = tuple((label, contents[label]) for label in SPNET_TRACKED_FILES)
-    return root, contents, _sha256_labeled_content(files)
+    result = (root, contents, _sha256_labeled_content(files))
+    _SOURCE_TREE_CACHE[root] = result
+    return result
 
 
 def verify_spnet_source_tree(source_root: Path | None = None) -> tuple[Path, str]:
@@ -423,10 +416,6 @@ def verify_spnet_source_tree(source_root: Path | None = None) -> tuple[Path, str
             f"expected {SPNET_SOURCE_TREE_SHA256}, got {actual_sha256} at {root}"
         )
     return root, actual_sha256
-
-
-def spnet_source_tree_sha256(source_root: Path | None = None) -> str:
-    return _read_spnet_source_tree(source_root)[2]
 
 
 def verify_spnet_source_identity(
@@ -726,7 +715,7 @@ def predict_spnet_dense_evidence(
     grid = derive_spnet_grid(raw.depth_m.shape)
     prediction = _validated_prediction(
         predictor(*inputs),
-        expected_size=grid.network_size,
+        expected_size=(grid.network_height, grid.network_width),
     )
     native = prediction[:, :, :grid.native_height, :grid.native_width]
     quality_bias_m = _spnet_prediction_quality_check(

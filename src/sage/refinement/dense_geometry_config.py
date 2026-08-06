@@ -113,10 +113,3 @@ class DenseGeometryPolicy:
                 ),
             )
 
-    @property
-    def total_weight(self) -> float:
-        return (
-            self.dense_depth_weight
-            + self.dense_normal_weight
-            + self.normal_smoothness_weight
-        )

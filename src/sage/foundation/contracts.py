@@ -201,12 +201,9 @@ class GrowthInputs:
         source_types = [evidence.source_type for evidence in self.evidences]
         if len(source_types) != len(set(source_types)):
             raise ValueError("GrowthInputs may contain each source type at most once")
-        priorities = {
-            SourceType.LIDAR_CENTER: 0,
-            SourceType.LIDAR_FUSED: 1,
-            SourceType.SPNET_COMPLETED: 2,
-        }
-        if source_types != sorted(source_types, key=priorities.__getitem__):
+        # SourceType is an IntEnum ordered by priority, so sorted() is the
+        # canonical source-priority order.
+        if source_types != sorted(source_types):
             raise ValueError("GrowthInputs must be sorted by source priority")
         shapes = {evidence.depth_m.shape for evidence in self.evidences}
         if len(shapes) > 1:

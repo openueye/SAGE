@@ -14,6 +14,11 @@ _SOURCE_PATHS = (
     "pyproject.toml",
 )
 
+# ponytail: in-process memoization keyed by (path, mtime_ns, size) of the file
+# set. The tree digest layout is part of recorded provenance, so it must not
+# change; repeat hashes within a stage only re-stat the files.
+_SOURCE_STATE_CACHE: dict[tuple[tuple[str, int, int], ...], str] = {}
+
 
 def source_state_sha256(repository: Path | None = None) -> str:
     root = (repository or Path(__file__).resolve().parents[3]).resolve()
@@ -27,15 +32,25 @@ def source_state_sha256(repository: Path | None = None) -> str:
                 candidate for candidate in path.rglob("*")
                 if candidate.is_file() and "__pycache__" not in candidate.parts
             )
+    files = sorted(files)
+    fingerprint = tuple(
+        (path.relative_to(root).as_posix(), path.stat().st_mtime_ns, path.stat().st_size)
+        for path in files
+    )
+    cached = _SOURCE_STATE_CACHE.get(fingerprint)
+    if cached is not None:
+        return cached
     digest = hashlib.sha256()
-    for path in sorted(files):
+    for path in files:
         digest.update(path.relative_to(root).as_posix().encode("utf-8"))
         digest.update(b"\0")
         with path.open("rb") as handle:
             for chunk in iter(lambda: handle.read(1024 * 1024), b""):
                 digest.update(chunk)
         digest.update(b"\0")
-    return digest.hexdigest()
+    result = digest.hexdigest()
+    _SOURCE_STATE_CACHE[fingerprint] = result
+    return result
 
 
 def repository_code_identity(repository: Path | None = None) -> dict[str, object]:

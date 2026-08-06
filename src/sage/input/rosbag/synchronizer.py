@@ -41,7 +41,6 @@ class FramePlan:
 
     accepted: tuple[AssociatedFrame, ...]
     window_by_frame: tuple[tuple[AssociatedFrame, ...], ...]
-    candidate_count: int
 
 
 def _associate_lidar(
@@ -178,7 +177,7 @@ def synchronize(
         report.add_error(
             "No candidate image produced an accepted canonical frame; see rejections for reasons"
         )
-    return FramePlan(tuple(accepted), tuple(windows), len(reader.image_events))
+    return FramePlan(tuple(accepted), tuple(windows))
 
 
 __all__ = ["AssociatedFrame", "FramePlan", "synchronize"]

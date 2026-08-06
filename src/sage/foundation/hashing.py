@@ -11,6 +11,14 @@ from pathlib import Path
 _DIGESTS: dict[tuple[str, int, int], str] = {}
 
 
+def is_hex_digest(value: object, length: int) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == length
+        and all(character in "0123456789abcdef" for character in value)
+    )
+
+
 def sha256_file(path: Path) -> str:
     resolved = Path(path)
     stat = resolved.stat()
