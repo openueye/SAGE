@@ -9,6 +9,7 @@ provenance split.
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 
 import numpy as np
@@ -54,12 +55,27 @@ def select_fused_depth(
     raise ValueError(f"Unsupported fusion z-buffer: {z_buffer}")
 
 
+# A scan belongs to every window in a `fusion.window`-sized span, so without a
+# cache each scan is re-parsed and re-decoded up to `window` times.  The cache
+# lives on the reader because both adapters share one reader across frames.
+_DECODE_CACHE_CAPACITY = 16
+
+
 def _reference_points(
     reader: RosbagReader, frame: AssociatedFrame, spec: RosbagInputSpec,
 ) -> np.ndarray:
     """Points of a frame's scan, expressed in the reference frame."""
-    message = parse_pointcloud2(reader.payload(frame.lidar))
-    points = decode_points_xyz(message)
+    cache = getattr(reader, "_decoded_points", None)
+    if cache is None:
+        cache = reader._decoded_points = OrderedDict()
+    message_id = frame.lidar.message_id
+    points = cache.get(message_id)
+    if points is None:
+        message = parse_pointcloud2(reader.payload(frame.lidar))
+        points = decode_points_xyz(message)
+        cache[message_id] = points
+        while len(cache) > _DECODE_CACHE_CAPACITY:
+            cache.popitem(last=False)
     if spec.points_frame == "reference_frame":
         # The producer already registered this scan into the reference frame;
         # applying the pose chain again would double-transform it.
