@@ -46,7 +46,15 @@ def project_to_depth(
     if not len(z):
         return depth, statistics
     zbuffer = np.full(depth.shape, np.inf, dtype=np.float32)
-    np.minimum.at(zbuffer, (v, u), z)
+    # Nearest z wins per pixel: sorting by (u, v, z) groups each pixel's
+    # points with the smallest z first, so the run-start of each pixel is the
+    # z-buffer value.  np.minimum.at is correct but one of NumPy's slowest
+    # scatter paths; on a dense scan (~1e5 points) the sort is far faster.
+    order = np.lexsort((z, v, u))
+    v_sorted, u_sorted, z_sorted = v[order], u[order], z[order]
+    pixels = v_sorted * camera.width + u_sorted
+    first = np.flatnonzero(np.r_[True, pixels[1:] != pixels[:-1]])
+    zbuffer[v_sorted[first], u_sorted[first]] = z_sorted[first]
     finite = np.isfinite(zbuffer)
     depth[finite] = zbuffer[finite]
     return depth, statistics

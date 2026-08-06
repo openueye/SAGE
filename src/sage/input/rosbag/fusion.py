@@ -129,7 +129,7 @@ def build_observations(
     valid = stack > 0
     support = valid.sum(axis=0).astype(np.uint16)
     masked = np.where(valid, stack, np.inf)
-    nearest = select_fused_depth(stack, valid, z_buffer="nearest")
+    nearest = np.min(masked, axis=0)
     farthest = np.max(np.where(valid, stack, -np.inf), axis=0)
     conflicts = (support > 1) & ((farthest - nearest) > spec.fusion.conflict_threshold_m)
     fused_depth = select_fused_depth(
