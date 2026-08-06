@@ -23,7 +23,6 @@ from .decoder import (
     parse_header,
     parse_odometry,
     parse_pointcloud2_prefix,
-    pointcloud_layout,
 )
 
 

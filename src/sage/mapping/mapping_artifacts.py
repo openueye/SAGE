@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import asdict, dataclass
-import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -18,8 +17,8 @@ from ..foundation.artifact_versions import CHECKPOINT_VERSION
 from ..foundation.config import SageConfig
 from ..foundation.hashing import sha256_file
 from ..input.adapter import ResolvedInput
-from ..foundation.source_policy import SOURCE_POLICY_VERSION, source_counts
-from .mapper import MappingCommit, MappingRun
+from ..foundation.source_policy import source_counts
+from .mapper import MappingRun
 from .run_identity import RunInputIdentity
 
 

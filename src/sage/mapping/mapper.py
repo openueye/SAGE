@@ -30,7 +30,7 @@ from ..foundation.config import (
 )
 from ..foundation.contracts import DepthEvidence, SourceType
 from ..core_input import MappingFrame
-from ..foundation.source_policy import SOURCE_DESCRIPTORS, descriptor_for_type, descriptors_for_types, opacity_keep_mask, source_counts
+from ..foundation.source_policy import descriptor_for_type, descriptors_for_types, opacity_keep_mask, source_counts
 
 
 def should_invoke_spnet(

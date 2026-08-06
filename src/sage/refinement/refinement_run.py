@@ -41,7 +41,7 @@ from ..foundation.config import (
     MappingLossConfig,
     SageConfig,
 )
-from ..foundation.contracts import DenseGeometryPrior, SourceType
+from ..foundation.contracts import SourceType
 from ..core_input import MappingFrame
 from ..foundation.hashing import sha256_file
 from ..foundation.identity_schema import validate_dataset_identity

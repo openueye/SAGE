@@ -15,7 +15,6 @@ import torch
 from ..core_input import CoreObservationAssembler
 from ..data.providers.spnet import DisabledSPNetProvider, OnlineSPNetProvider, SPNetEvidenceProvider
 from ..engine.metrics import ImageMetricEvaluator
-from ..engine.model import TrainableGaussians
 from ..engine.rendering import CachedRenderer, capture_renderer_identity
 from ..execution import (
     EXECUTION_CHILD_ENV,
