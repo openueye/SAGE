@@ -651,7 +651,7 @@ def prepare_spnet_inputs(
     scale = _positive_float(depth_scale_m, "SPNet depth_scale_m")
     clean_depth = np.where(raw.valid_mask, raw.depth_m, 0.0).astype(np.float32, copy=False)
     rgb_tensor = torch.from_numpy(color.copy()).permute(2, 0, 1).unsqueeze(0)
-    depth_tensor = torch.from_numpy(clean_depth.copy()).unsqueeze(0).unsqueeze(0)
+    depth_tensor = torch.from_numpy(clean_depth).unsqueeze(0).unsqueeze(0)
     mask_tensor = torch.from_numpy(raw.valid_mask.copy()).unsqueeze(0).unsqueeze(0).to(torch.float32)
     grid = derive_spnet_grid(color.shape[:2])
     pad = (0, grid.pad_right, 0, grid.pad_bottom)
@@ -675,21 +675,6 @@ def _validated_prediction(
     if not bool(torch.isfinite(prediction).all()):
         raise FloatingPointError("SPNet prediction contains non-finite values")
     return prediction.detach().to(device="cpu", dtype=torch.float32)
-
-
-def _spnet_prediction_quality_check(
-    prediction: torch.Tensor,
-    raw: DepthEvidence,
-    *,
-    depth_scale_m: float,
-) -> float:
-    scale = _positive_float(depth_scale_m, "SPNet depth_scale_m")
-    if tuple(prediction.shape[2:]) != raw.depth_m.shape:
-        raise ValueError("SPNet quality prediction must be cropped to the raw native grid")
-    unanchored = prediction[0, 0].numpy() * scale
-    if not raw.valid_mask.any():
-        return 0.0
-    return float((unanchored[raw.valid_mask] - raw.depth_m[raw.valid_mask]).mean())
 
 
 def predict_spnet_dense_evidence(
@@ -718,10 +703,15 @@ def predict_spnet_dense_evidence(
         expected_size=(grid.network_height, grid.network_width),
     )
     native = prediction[:, :, :grid.native_height, :grid.native_width]
-    quality_bias_m = _spnet_prediction_quality_check(
-        native,
-        raw,
-        depth_scale_m=depth_scale_m,
+    scale = _positive_float(depth_scale_m, "SPNet depth_scale_m")
+    depth = (native[0, 0].numpy() * scale).astype(np.float32, copy=False)
+    if depth.shape != raw.depth_m.shape:
+        raise ValueError("SPNet prediction must be cropped to the raw native grid")
+    valid = np.isfinite(depth) & (depth > 0)
+    quality_bias_m = (
+        float((depth[raw.valid_mask] - raw.depth_m[raw.valid_mask]).mean())
+        if raw.valid_mask.any()
+        else 0.0
     )
     if abs(quality_bias_m) >= 0.1:
         warnings.warn(
@@ -731,11 +721,6 @@ def predict_spnet_dense_evidence(
             RuntimeWarning,
             stacklevel=2,
         )
-    depth = (native[0, 0].numpy() * _positive_float(
-        depth_scale_m,
-        "SPNet depth_scale_m",
-    )).astype(np.float32, copy=False)
-    valid = np.isfinite(depth) & (depth > 0)
     try:
         confidence_value = float(confidence)
     except (TypeError, ValueError) as exc:
