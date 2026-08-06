@@ -17,8 +17,14 @@ refinement, and evaluation — never the unrelated `3dgs_train` environment.
 ```bash
 cd 00_Baselines/SAGE
 conda-lock install --name sage conda-lock.yml
-conda run -n sage python tools/install_locked_pip.py --environment sage
+conda run -n sage pip install --no-deps --editable .
 ```
+
+`conda-lock install` installs every dependency the lock pins — the conda
+toolchain and the pip packages (torch, gsplat, …). The second command only
+installs the `sage` package itself, without re-resolving the pinned set.
+Run both from the base shell; a single `conda run -n sage` is enough — do not
+nest a `conda run` inside another one.
 
 The first renderer invocation compiles the pinned `gsplat` CUDA extension, so
 it needs the locked CUDA toolchain and is slower than later runs. Set
