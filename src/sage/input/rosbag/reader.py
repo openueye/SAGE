@@ -146,7 +146,11 @@ class OnlineRosbagReader:
     def _connection(self, shard_index: int) -> sqlite3.Connection:
         connection = self._connections.get(shard_index)
         if connection is None:
-            connection = sqlite3.connect(str(self.shards[shard_index]))
+            # The reader is constructed on the preflight thread but its single
+            # event pass runs on the producer thread; accesses never overlap.
+            connection = sqlite3.connect(
+                str(self.shards[shard_index]), check_same_thread=False,
+            )
             self._connections[shard_index] = connection
         return connection
 

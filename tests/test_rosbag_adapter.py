@@ -361,6 +361,20 @@ def test_online_adapter_maps_during_its_only_bag_pass_and_freezes_at_eof(tmp_pat
         list(resolved.frames())
 
 
+def test_online_frames_survive_the_prefetch_producer_thread(tmp_path) -> None:
+    # The reader is constructed on the preflight thread but BoundedResultStream
+    # drains it on a producer thread; its sqlite connections must tolerate that.
+    from sage.input.prefetch import BoundedResultStream
+
+    resolved = OnlineRosbagAdapter(synthetic_input(tmp_path)).preflight()
+    stream = BoundedResultStream(
+        resolved.frames, identity={"role": "frames", "adapter": "rosbag2"},
+    )
+    frames = list(stream.frames())
+    stream.close()
+    assert len(frames) == fixtures.FRAME_COUNT - 4
+
+
 def test_online_adapter_rejects_empty_image_frame_id_without_opt_in(tmp_path) -> None:
     spec = synthetic_input(tmp_path, image_frame_id="")
 
