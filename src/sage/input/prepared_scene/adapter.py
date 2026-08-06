@@ -20,7 +20,7 @@ from PIL import Image
 from ..adapter import ResolvedInput
 from ..contract import ResolvedInputContract
 from ..frame import DepthObservation, FrameInputs, FrameMetadata
-from ..identity import CanonicalSequenceDigest, canonical_json_sha256
+from ..identity import canonical_json_sha256
 from ..preflight import PreflightReport
 from .manifest import (
     FRAMES_NAME,
@@ -67,6 +67,49 @@ def _verify_digest(digest_by_asset: dict[str, str], key: str, payload: bytes, re
         raise ValueError(f"Prepared Scene asset does not match its recorded hash: {relative}")
 
 
+def _verify_asset_bytes(
+    root: Path, relative: str, digest_by_asset: dict[str, str], key: str,
+) -> None:
+    """Read one asset and prove it matches its declared hash; decode nothing."""
+    path = safe_relative_path(root, relative)
+    if not path.is_file():
+        raise ValueError(f"Prepared Scene asset is missing: {relative}")
+    _verify_digest(digest_by_asset, key, path.read_bytes(), relative)
+
+
+def _verify_assets(root: Path, manifest: SceneManifest, record: dict[str, object]) -> None:
+    """Prove every frame asset is present and byte-identical to its declared hash.
+
+    Decoding is deliberately deferred to the frame pass, which re-derives the
+    canonical sequence digest and must settle on the manifest's identity.  A
+    scene is therefore decoded once (while streaming) instead of once here and
+    again on read.
+    """
+    digest_by_asset = record["assets_sha256"]
+    if not isinstance(digest_by_asset, dict):
+        raise ValueError("Prepared Scene frame record assets_sha256 must be an object")
+    _verify_asset_bytes(root, str(record["image"]), digest_by_asset, "image")
+    for source_name, field in SOURCE_FIELDS.items():
+        entry = record[field]
+        if source_name not in manifest.canonical.sources:
+            if entry is not None:
+                raise ValueError(
+                    f"Prepared Scene frame declares {source_name} but the contract disables it"
+                )
+            continue
+        if not isinstance(entry, dict) or set(entry) != {
+            asset for asset, _ in SOURCE_ASSETS[source_name]
+        }:
+            raise ValueError(
+                f"Prepared Scene frame {record['frame_index']} has an invalid {source_name} record"
+            )
+        for asset, _ in SOURCE_ASSETS[source_name]:
+            _verify_asset_bytes(
+                root, str(entry[asset]), digest_by_asset,
+                f"{SOURCE_DIRS[source_name]}.{asset}",
+            )
+
+
 class PreparedSceneAdapter:
     """Read one published Prepared Scene as canonical frames."""
 
@@ -85,22 +128,19 @@ class PreparedSceneAdapter:
             canonical=manifest.canonical,
             adapter_details=manifest.adapter_details(),
         )
-        digest = CanonicalSequenceDigest(contract.canonical_contract_identity)
+        # The published chain folds each record's asset hashes and its K/pose
+        # fields, so it needs no decoding.  Decoded content is verified exactly
+        # once, by the frame pass, which must re-derive the manifest's sequence
+        # identity (pre-seeded below) or raise.
         chain = bytes(32)
         for record in records:
-            frame = self._frame(root, manifest, record)
-            digest.update(frame)
+            _verify_assets(root, manifest, record)
             chain = frame_chain_digest(
-                chain, frame.stem, record["assets_sha256"],
+                chain, f"{int(record['frame_index']):06d}", record["assets_sha256"],
                 {key: value for key, value in record.items() if key != "assets_sha256"},
             )
         if chain.hex() != manifest.frame_assets_hash_chain:
             report.add_error("Prepared Scene frame asset hash chain does not match its manifest")
-        sequence_identity = digest.hexdigest()
-        if sequence_identity != manifest.canonical_sequence_identity:
-            report.add_error(
-                "Prepared Scene canonical sequence identity does not match its assets"
-            )
         report.record_counts(candidate_frames=len(records), accepted_frames=len(records))
         report.record_statistics("assets", {
             "frames": len(records),
@@ -121,7 +161,9 @@ class PreparedSceneAdapter:
                 "provenance": dict(manifest.provenance),
             }),
             _frames=frames,
-            _sequence_identity=sequence_identity,
+            # The manifest's sequence identity is the frozen contract for this
+            # scene; ResolvedInput.frames() settles on it without replay.
+            _sequence_identity=manifest.canonical_sequence_identity,
         )
 
     def _records(self, root: Path, manifest: SceneManifest) -> list[dict[str, object]]:

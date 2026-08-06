@@ -93,17 +93,16 @@ class OnlineRosbagAdapter:
         try:
             contract = self._provisional_contract(reader, calibration, rectifier)
             source_identity = self._source_identity(reader, calibration)
-        finally:
+        except BaseException:
             reader.close()
+            raise
 
         def frames() -> Iterator[FrameInputs]:
-            stream_reader = OnlineRosbagReader(
-                spec.rosbag_path,
-                topics=spec.topic_roles(),
-                time_offsets_ns=dict(calibration.time_offsets_to_image_ns),
-                payload_cache_messages=_PAYLOAD_CACHE_MESSAGES,
-            )
-            yield from self._emit(stream_reader, calibration, rectifier, report)
+            # The preflight reader also owns the stream: it was indexed once and
+            # its single events() pass closes it (_emit's own close is the
+            # idempotent early-exit path). A second reader would re-scan every
+            # shard prefix, doubling the startup cost of a large bag.
+            yield from self._emit(reader, calibration, rectifier, report)
 
         def finalize(frame_count: int) -> ResolvedInputContract:
             report.raise_for_errors()
