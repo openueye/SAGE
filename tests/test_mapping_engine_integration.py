@@ -74,6 +74,56 @@ def _frame(index: int, translation_x: float) -> MappingFrame:
     )
 
 
+class _Metrics:
+    def __init__(self, psnr: float, ssim: float, lpips: float) -> None:
+        self.psnr = psnr
+        self.ssim = ssim
+        self.lpips = lpips
+
+
+class _MetricEvaluator:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, rendered, target) -> _Metrics:
+        self.calls += 1
+        return _Metrics(37.0, 0.99, 0.001)
+
+
+def test_final_commit_metrics_are_evaluated_off_the_sampling_grid() -> None:
+    provider = _Provider()
+    renderer = _GradientRenderer()
+    metrics = _MetricEvaluator()
+    engine = MappingEngine(
+        MappingConfig(
+            map_every=1,
+            keyframe_every=1,
+            iterations=1,
+            prune_every=1,
+            prune_stop_after=0,
+            metrics_every=10,
+        ),
+        PruningConfig(),
+        GrowthConfig(),
+        device="cpu",
+        renderer=renderer,
+        spnet_provider=provider,
+        gaussian_initialization=GaussianInitializationConfig(opacity=0.5),
+        loss_policy=MappingLossConfig(),
+        metric_evaluator=metrics,
+    )
+
+    result = engine.run(tuple(_frame(index, index * 0.2) for index in range(12)))
+
+    assert len(result.commits) == 12
+    # Commit 1 lands on the sampling grid; the final commit 12 does not, yet
+    # still carries quality metrics because it reflects the finished map.
+    assert result.commits[0].psnr == 37.0
+    assert result.commits[-1].psnr == 37.0
+    assert result.commits[-1].ssim == 0.99
+    assert result.commits[-1].lpips == 0.001
+
+
 def test_mapping_engine_runs_growth_append_and_spnet_with_canonical_roles() -> None:
     provider = _Provider()
     renderer = _GradientRenderer()

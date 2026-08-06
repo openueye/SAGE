@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import chain
 from time import perf_counter
 from typing import Callable
@@ -533,6 +533,24 @@ class MappingEngine:
             if frame.index == 0 or (frame.index + 1) % self.config.keyframe_every == 0:
                 keyframes.append(frame.index)
                 keyframe_by_index[frame.index] = frame
+        # The per-commit diagnostics sample the metric evaluator every
+        # metrics_every commits, so the final commit's psnr/ssim/lpips would be
+        # null whenever its ordinal misses the sampling grid.  The final commit
+        # reflects the finished map; evaluate it too.  final_output/final_targets
+        # are only assigned on committing frames, so after the loop they hold the
+        # last commit's render (later non-committing frames never touch them).
+        if self.metric_evaluator is not None and commits[-1].psnr is None:
+            with torch.no_grad():
+                final_quality = self.metric_evaluator(
+                    final_output.rgb,
+                    final_targets.rgb,
+                )
+            commits[-1] = replace(
+                commits[-1],
+                psnr=final_quality.psnr,
+                ssim=final_quality.ssim,
+                lpips=final_quality.lpips,
+            )
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
         duration = perf_counter() - run_started
