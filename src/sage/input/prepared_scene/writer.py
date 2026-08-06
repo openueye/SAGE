@@ -10,6 +10,7 @@ This is used by `sage prepare` only. Input adapters never write.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 import hashlib
 import io
 import json
@@ -24,6 +25,7 @@ from PIL import Image
 from ..contract import CanonicalInputContract
 from ..frame import FrameInputs
 from ..identity import CanonicalSequenceDigest
+from ..preflight import PreflightReport
 from .manifest import (
     FRAMES_NAME,
     IMAGE_DIR,
@@ -68,12 +70,20 @@ def _write_png(path: Path, image_rgb: np.ndarray) -> str:
 class PreparedSceneWriter:
     """Stage, hash and atomically publish one Prepared Scene."""
 
-    def __init__(self, destination: Path, *, canonical: CanonicalInputContract, provenance: Mapping[str, object]) -> None:
+    def __init__(
+        self,
+        destination: Path,
+        *,
+        canonical: CanonicalInputContract,
+        provenance: Mapping[str, object],
+        report: PreflightReport | None = None,
+    ) -> None:
         self._destination = Path(destination).resolve()
         if self._destination.exists():
             raise ValueError(f"Prepared Scene destination already exists: {self._destination}")
         self._canonical = canonical
         self._provenance = dict(provenance)
+        self._report = report
         self._destination.parent.mkdir(parents=True, exist_ok=True)
         self._staging = Path(tempfile.mkdtemp(
             prefix=f".{self._destination.name}.staging-", dir=self._destination.parent,
@@ -92,18 +102,32 @@ class PreparedSceneWriter:
                 digest.update(frame)
                 record, chain = self._write_frame(staging, frame, chain)
                 records.append(json.dumps(record, sort_keys=True, separators=(",", ":")))
-            if digest.frame_count != self._canonical.frame_count:
+            # An online stream defers frame_count until EOF, so the writer
+            # finalizes the persisted count here.  The online canonical identity
+            # is frame-count-independent by design, so the digest seed below and
+            # the manifest identity stay consistent across the count settling.
+            canonical = self._canonical
+            if canonical.frame_count is None:
+                canonical = replace(canonical, frame_count=digest.frame_count)
+            elif canonical.frame_count != digest.frame_count:
                 raise ValueError(
                     f"Prepared Scene received {digest.frame_count} frames, contract declares "
-                    f"{self._canonical.frame_count}"
+                    f"{canonical.frame_count}"
                 )
             (staging / FRAMES_NAME).write_text("\n".join(records) + "\n", encoding="utf-8")
             manifest = SceneManifest(
-                canonical=self._canonical,
-                canonical_contract_identity=self._canonical.identity,
+                canonical=canonical,
+                canonical_contract_identity=canonical.identity,
                 canonical_sequence_identity=digest.hexdigest(),
                 frame_assets_hash_chain=chain.hex(),
-                provenance=self._provenance,
+                provenance={
+                    **self._provenance,
+                    **(
+                        {"preflight_report": self._report.payload()}
+                        if self._report is not None
+                        else {}
+                    ),
+                },
             )
             (staging / MANIFEST_NAME).write_text(
                 json.dumps(manifest.payload(), indent=2, sort_keys=True) + "\n", encoding="utf-8",

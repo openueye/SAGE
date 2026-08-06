@@ -15,7 +15,7 @@ import pytest
 
 from sage.input.prepared_scene import PreparedSceneAdapter, PreparedSceneWriter
 from sage.input.prepared_scene.manifest import MANIFEST_NAME
-from sage.input.rosbag import GenericRosbagAdapter
+from sage.input.rosbag.online_adapter import OnlineRosbagAdapter
 
 from fixtures import synthetic_input
 
@@ -24,7 +24,11 @@ _OBSERVATION_FIELDS = ("depth_m", "valid_mask", "confidence", "support_count", "
 
 
 def _export(tmp_path: Path, **spec_overrides):
-    resolved = GenericRosbagAdapter(synthetic_input(tmp_path, **spec_overrides)).preflight()
+    resolved = OnlineRosbagAdapter(
+        synthetic_input(tmp_path, execution="online-window-v2", **spec_overrides)
+    ).preflight()
+    # An online stream is single-use: drain it once, then write from the list.
+    bag_frames = list(resolved.frames())
     scene = tmp_path / "scene"
     PreparedSceneWriter(
         scene,
@@ -33,8 +37,9 @@ def _export(tmp_path: Path, **spec_overrides):
             "created_from": resolved.contract.adapter_type,
             "source_identity": resolved.source_identity,
         },
-    ).write(resolved.frames())
-    return resolved, scene
+        report=resolved.report,
+    ).write(bag_frames)
+    return resolved, scene, bag_frames
 
 
 def _assert_frames_equal(first, second) -> None:
@@ -56,10 +61,9 @@ def _assert_frames_equal(first, second) -> None:
 
 
 def test_prepared_scene_replays_the_rosbag_output_element_for_element(tmp_path) -> None:
-    resolved, scene = _export(tmp_path)
+    resolved, scene, bag_frames = _export(tmp_path)
     replayed = PreparedSceneAdapter(scene).preflight()
 
-    bag_frames = list(resolved.frames())
     scene_frames = list(replayed.frames())
     assert len(bag_frames) == len(scene_frames) == resolved.contract.canonical.frame_count
     for first, second in zip(bag_frames, scene_frames):
@@ -67,7 +71,7 @@ def test_prepared_scene_replays_the_rosbag_output_element_for_element(tmp_path) 
 
 
 def test_both_paths_share_the_canonical_identities(tmp_path) -> None:
-    resolved, scene = _export(tmp_path)
+    resolved, scene, _ = _export(tmp_path)
     replayed = PreparedSceneAdapter(scene).preflight()
 
     assert (
@@ -85,8 +89,28 @@ def test_both_paths_share_the_canonical_identities(tmp_path) -> None:
     )
 
 
+def test_writer_finalizes_the_deferred_frame_count_and_report_at_eof(tmp_path) -> None:
+    resolved = OnlineRosbagAdapter(
+        synthetic_input(tmp_path, execution="online-window-v2")
+    ).preflight()
+    assert resolved.contract.canonical.frame_count is None
+    scene = tmp_path / "scene"
+    PreparedSceneWriter(
+        scene,
+        canonical=resolved.contract.canonical,
+        provenance={"created_from": resolved.contract.adapter_type},
+        report=resolved.report,
+    ).write(resolved.frames())
+
+    manifest = json.loads((scene / MANIFEST_NAME).read_text(encoding="utf-8"))
+    assert manifest["canonical"]["frame_count"] is not None
+    assert "preflight_report" in manifest["provenance"]
+    replayed = PreparedSceneAdapter(scene).preflight()
+    assert replayed.contract.canonical.frame_count == manifest["canonical"]["frame_count"]
+
+
 def test_a_tampered_asset_is_detected(tmp_path) -> None:
-    _, scene = _export(tmp_path)
+    _, scene, _ = _export(tmp_path)
     depth_path = next((scene / "lidar_center").glob("*.depth.npy"))
     values = np.load(depth_path)
     values[0, 0] += 1.0
@@ -97,7 +121,7 @@ def test_a_tampered_asset_is_detected(tmp_path) -> None:
 
 
 def test_an_old_prepared_scene_is_rejected_without_migration(tmp_path) -> None:
-    _, scene = _export(tmp_path)
+    _, scene, _ = _export(tmp_path)
     manifest_path = scene / MANIFEST_NAME
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["schema_name"] = "sage-prepared-scene-v1"
@@ -107,7 +131,7 @@ def test_an_old_prepared_scene_is_rejected_without_migration(tmp_path) -> None:
 
 
 def test_asset_paths_may_not_escape_the_scene(tmp_path) -> None:
-    _, scene = _export(tmp_path)
+    _, scene, _ = _export(tmp_path)
     frames_path = scene / "frames.jsonl"
     lines = frames_path.read_text(encoding="utf-8").splitlines()
     record = json.loads(lines[0])
@@ -119,7 +143,7 @@ def test_asset_paths_may_not_escape_the_scene(tmp_path) -> None:
 
 
 def test_writer_refuses_to_publish_over_an_existing_scene(tmp_path) -> None:
-    resolved, scene = _export(tmp_path)
+    resolved, scene, _ = _export(tmp_path)
     with pytest.raises(ValueError, match="already exists"):
         PreparedSceneWriter(
             scene, canonical=resolved.contract.canonical, provenance={},
@@ -127,7 +151,7 @@ def test_writer_refuses_to_publish_over_an_existing_scene(tmp_path) -> None:
 
 
 def test_prepared_scene_needs_no_ros_topics_or_calibration(tmp_path) -> None:
-    _, scene = _export(tmp_path)
+    _, scene, _ = _export(tmp_path)
     manifest = json.loads((scene / MANIFEST_NAME).read_text(encoding="utf-8"))
     canonical = json.dumps(manifest["canonical"])
     for forbidden in ("topic", "PointCloud2", "tf_static", "rosbag"):
