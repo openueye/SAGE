@@ -317,6 +317,9 @@ def run_training(
     if not structure_ready:
         print("SAGE stage 1/3: structure mapping", flush=True)
         _remove_failed_structure_receipt(destination)
+        # A cache from a prior interrupted run is stale once Stage 1 must
+        # re-map; the mapping child refuses to overwrite it.
+        remove_stage2_cache(default_stage2_cache_path(structure_output))
         _run_structure_optimization(
             method,
             structure_output,

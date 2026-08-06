@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
+import yaml
 
 from sage.core_input import CoreObservationAssembler
 from sage.foundation.contracts import DenseGeometryPrior, DensePriorDiagnostics
@@ -14,6 +18,7 @@ from sage.refinement.stage2_cache import (
     Stage2DensePriorCacheWriter,
     Stage2InputCache,
     Stage2InputCacheWriter,
+    default_stage2_cache_path,
     remove_stage2_cache,
     remove_stage2_dense_prior_cache,
 )
@@ -119,3 +124,56 @@ def test_stage2_dense_priors_are_disk_backed_with_a_bounded_lru(tmp_path) -> Non
     remove_stage2_dense_prior_cache(frames)
 
     assert not (destination / "dense-priors").exists()
+
+
+def _method_config(tmp_path: Path, *, scene: Path) -> object:
+    from sage.method_config import SageMethodConfig
+
+    base = yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / "configs" / "sage.yaml").read_text(encoding="utf-8")
+    )
+    base["runtime"]["model_root"] = None
+    base["input"] = {"type": "prepared_scene", "scene": str(scene)}
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump(base), encoding="utf-8")
+    return SageMethodConfig.load(config_path)
+
+
+def test_structure_rerun_clears_an_orphaned_stage2_cache(tmp_path, monkeypatch) -> None:
+    from sage.pipeline import run_training
+
+    method = _method_config(tmp_path, scene=tmp_path / "unused-scene")
+    output = tmp_path / "run"
+    stale_cache = default_stage2_cache_path(output / "structure")
+    stale_cache.mkdir(parents=True)
+    (stale_cache / "manifest.json").write_text("{}", encoding="utf-8")
+
+    def fake_structure(method, structure_output, *, device) -> None:
+        # Mirrors the real mapping child's guard: constructing the writer over
+        # an existing cache is a hard error, so the pipeline must have removed
+        # the orphaned cache before re-running structure.
+        writer = Stage2InputCacheWriter(default_stage2_cache_path(structure_output))
+        writer.abort()
+        structure_output.mkdir(parents=True)
+        (structure_output / "checkpoint.pt").write_bytes(b"structure")
+        (structure_output / "run_manifest.json").write_text(
+            json.dumps({"input": {"adapter_type": "prepared_scene"}}), encoding="utf-8",
+        )
+
+    def fake_refinement(config, checkpoint, refinement, final_output, *, device) -> None:
+        final_output.mkdir(parents=True)
+        (final_output / "appearance_checkpoint.pt").write_bytes(b"final")
+
+    def fake_evaluations(
+        config, checkpoints, outputs, *, device,
+        refinement_config=None, allowed_checkpoint_stages=None,
+    ) -> None:
+        pass
+
+    monkeypatch.setattr("sage.pipeline._run_structure_optimization", fake_structure)
+    monkeypatch.setattr("sage.pipeline.run_appearance_refinement", fake_refinement)
+    monkeypatch.setattr("sage.pipeline.run_evaluations", fake_evaluations)
+
+    run_training(method=method, output=output, device="cuda")
+
+    assert not stale_cache.exists()
