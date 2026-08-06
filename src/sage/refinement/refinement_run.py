@@ -83,7 +83,11 @@ _TOPOLOGY_TENSORS = (
     "source_confidences",
 )
 _STAGE2_CPU_LRU_FRAMES = 4
-_STAGE2_GPU_LRU_FRAMES = 2
+# GPU resident target frames. Refinement samples mapping frames uniformly at
+# random, so a 2-slot LRU evicted on nearly every step and re-paid the frame
+# decode + dense-normal recompute ~4000 times. 32 slots cover a ~400-frame
+# mapping cohort at ~600 MB GPU and ~8% miss rate.
+_STAGE2_GPU_LRU_FRAMES = 32
 
 
 class _MemoryMappingFrames:
@@ -686,6 +690,7 @@ def run_appearance_refinement(
                 device=device,
             )
             cached = {
+                "frame": frame,
                 "target_rgb": target_rgb,
                 "target_depth": torch.as_tensor(
                     frame.mapping.depth_m,
@@ -714,7 +719,8 @@ def run_appearance_refinement(
             frame_index: int,
             _step: int,
         ) -> torch.Tensor | AppearanceObjective:
-            frame = mapping_frames.load(frame_index)
+            cached = appearance_targets(frame_index)
+            frame = cached["frame"]
             output = renderer(item, frame, static=render_static)
             photometric_rgb = (
                 exposure_nuisance.apply(output.rgb, frame_index)
@@ -728,7 +734,7 @@ def run_appearance_refinement(
                 config.loss,
                 dense_policy=dense_policy,
                 photometric_rgb=photometric_rgb,
-                cached=appearance_targets(frame_index),
+                cached=cached,
             )
 
         refinement_started = perf_counter()

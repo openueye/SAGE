@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import asdict
-import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -27,6 +26,7 @@ from ..foundation.contracts import (
     MappingObservation,
     Pose,
 )
+from ..foundation.hashing import sha256_file
 from ..foundation.identity_schema import validate_dataset_identity
 from ..input.frame import FrameInputs, FrameMetadata
 from ..input.identity import InputIdentities
@@ -45,14 +45,6 @@ def default_stage2_cache_path(structure_output: Path) -> Path:
     """The cache lives beside, never inside, the published Stage 1 artifact."""
     structure = Path(structure_output).resolve()
     return structure.parent / ".stage2-input-cache"
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _quantized_rgb(frame: MappingFrame) -> np.ndarray:
@@ -124,7 +116,7 @@ class Stage2InputCacheWriter:
             "candidate_index": candidate_index,
             "stem": frame.stem,
             "path": f"{_FRAMES_DIR}/{filename}",
-            "sha256": _sha256_file(path),
+            "sha256": sha256_file(path),
         })
 
     @property
@@ -236,7 +228,7 @@ class Stage2InputCache:
         if relative.is_absolute() or ".." in relative.parts:
             raise ValueError("Stage 2 cache frame path is invalid")
         path = self.root / relative
-        if not path.is_file() or _sha256_file(path) != record["sha256"]:
+        if not path.is_file() or sha256_file(path) != record["sha256"]:
             raise ValueError(f"Stage 2 cache frame hash does not match: {relative}")
         frame = self._decode(path, record)
         self._lru[frame_index] = frame
@@ -357,7 +349,7 @@ class Stage2DensePriorCacheWriter:
         self._records.append({
             "frame_index": frame_index,
             "path": filename,
-            "sha256": _sha256_file(path),
+            "sha256": sha256_file(path),
             "diagnostics": asdict(prior.diagnostics),
         })
 
@@ -444,7 +436,7 @@ class Stage2DensePriorCache:
         if relative.is_absolute() or ".." in relative.parts:
             raise ValueError("Stage 2 dense-prior frame path is invalid")
         path = self.root / relative
-        if not path.is_file() or _sha256_file(path) != record["sha256"]:
+        if not path.is_file() or sha256_file(path) != record["sha256"]:
             raise ValueError(f"Stage 2 dense-prior hash does not match: {relative}")
         try:
             with np.load(path, allow_pickle=False) as payload:
