@@ -18,7 +18,7 @@ from ..frame import DepthObservation
 from .calibration import Calibration, OutputCamera
 from .decoder import decode_points_xyz, parse_pointcloud2
 from .projection import project_to_depth
-from .reader import RosbagReader
+from .reader import OnlineRosbagReader
 from .spec import RosbagInputSpec
 from .synchronizer import AssociatedFrame
 from .transforms import transform_points
@@ -62,7 +62,7 @@ _DECODE_CACHE_CAPACITY = 16
 
 
 def _reference_points(
-    reader: RosbagReader, frame: AssociatedFrame, spec: RosbagInputSpec,
+    reader: OnlineRosbagReader, frame: AssociatedFrame, spec: RosbagInputSpec,
 ) -> np.ndarray:
     """Points of a frame's scan, expressed in the reference frame."""
     cache = getattr(reader, "_decoded_points", None)
@@ -85,7 +85,7 @@ def _reference_points(
 
 
 def build_observations(
-    reader: RosbagReader,
+    reader: OnlineRosbagReader,
     spec: RosbagInputSpec,
     calibration: Calibration,
     frame: AssociatedFrame,

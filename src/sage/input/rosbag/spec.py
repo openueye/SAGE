@@ -15,9 +15,11 @@ from typing import Any, Mapping
 
 
 ADAPTER_TYPE = "rosbag2"
-EXECUTION_BATCH_V1 = "batch-v1"
 EXECUTION_ONLINE_WINDOW_V2 = "online-window-v2"
-EXECUTION_MODES = (EXECUTION_BATCH_V1, EXECUTION_ONLINE_WINDOW_V2)
+
+# Every scan is motion-compensated the same way: its own header timestamp, the
+# pose track interpolated rigidly at that instant.
+LIDAR_MOTION_COMPENSATION = "rigid_scan_timestamp"
 
 TIMESTAMP_POLICIES = ("header_stamp",)
 LIDAR_ASSOCIATIONS = ("nearest_to_anchor", "latest_not_after_anchor")
@@ -193,7 +195,6 @@ class RosbagInputSpec:
     fusion: FusionSpec = FusionSpec()
     depth: DepthSpec = DepthSpec()
     frame_limit: int | None = None
-    execution: str = EXECUTION_BATCH_V1
     allow_empty_image_frame_id: bool = False
 
     def __post_init__(self) -> None:
@@ -211,14 +212,8 @@ class RosbagInputSpec:
             raise ValueError("input.lidar.enable_fused must be a boolean")
         if self.frame_limit is not None and (type(self.frame_limit) is not int or self.frame_limit < 1):
             raise ValueError("input.frame_limit must be a positive integer when set")
-        if self.execution not in EXECUTION_MODES:
-            raise ValueError(f"input.execution must be one of {EXECUTION_MODES}")
         if type(self.allow_empty_image_frame_id) is not bool:
             raise ValueError("input.allow_empty_image_frame_id must be a boolean")
-        if self.allow_empty_image_frame_id and self.execution != EXECUTION_ONLINE_WINDOW_V2:
-            raise ValueError(
-                "input.allow_empty_image_frame_id requires execution=online-window-v2"
-            )
 
     @property
     def sources(self) -> tuple[str, ...]:
@@ -241,7 +236,7 @@ class RosbagInputSpec:
         """
         required = {"type", "rosbag", "calibration", "topics", "lidar"}
         optional = {
-            "frame_limit", "execution", "allow_empty_image_frame_id",
+            "frame_limit", "allow_empty_image_frame_id",
             "synchronization", "fusion", "depth",
         }
         if not isinstance(payload, Mapping) or not required <= set(payload) <= required | optional:
@@ -294,7 +289,6 @@ class RosbagInputSpec:
             fusion=FusionSpec(**dict(fusion)),
             depth=DepthSpec(**dict(depth)),
             frame_limit=payload.get("frame_limit"),
-            execution=str(payload.get("execution", EXECUTION_BATCH_V1)),
             allow_empty_image_frame_id=payload.get("allow_empty_image_frame_id", False),
         )
 
@@ -309,9 +303,9 @@ def _resolve(value: Any, base_dir: Path) -> Path:
 __all__ = [
     "ADAPTER_TYPE",
     "DepthSpec",
-    "EXECUTION_BATCH_V1",
     "EXECUTION_ONLINE_WINDOW_V2",
     "FusionSpec",
+    "LIDAR_MOTION_COMPENSATION",
     "RosbagInputSpec",
     "SynchronizationSpec",
 ]

@@ -24,9 +24,7 @@ _OBSERVATION_FIELDS = ("depth_m", "valid_mask", "confidence", "support_count", "
 
 
 def _export(tmp_path: Path, **spec_overrides):
-    resolved = OnlineRosbagAdapter(
-        synthetic_input(tmp_path, execution="online-window-v2", **spec_overrides)
-    ).preflight()
+    resolved = OnlineRosbagAdapter(synthetic_input(tmp_path, **spec_overrides)).preflight()
     # An online stream is single-use: drain it once, then write from the list.
     bag_frames = list(resolved.frames())
     scene = tmp_path / "scene"
@@ -90,9 +88,7 @@ def test_both_paths_share_the_canonical_identities(tmp_path) -> None:
 
 
 def test_writer_finalizes_the_deferred_frame_count_and_report_at_eof(tmp_path) -> None:
-    resolved = OnlineRosbagAdapter(
-        synthetic_input(tmp_path, execution="online-window-v2")
-    ).preflight()
+    resolved = OnlineRosbagAdapter(synthetic_input(tmp_path)).preflight()
     assert resolved.contract.canonical.frame_count is None
     scene = tmp_path / "scene"
     PreparedSceneWriter(

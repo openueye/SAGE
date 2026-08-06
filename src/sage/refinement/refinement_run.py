@@ -46,6 +46,7 @@ from ..core_input import MappingFrame
 from ..foundation.hashing import sha256_file
 from ..foundation.identity_schema import validate_dataset_identity
 from ..input.frame import source_frame_label
+from ..input.rosbag.spec import ADAPTER_TYPE as ROSBAG_ADAPTER_TYPE
 from .appearance_config import (
     AppearanceRefinementConfig,
     refinement_config_identity,
@@ -424,10 +425,10 @@ def _consume_mapping_frames(
                 "cpu_lru_frames": _STAGE2_CPU_LRU_FRAMES,
             },
         }
-    if config.input.payload.get("execution") == "online-window-v2":
+    if config.input.payload.get("type") == ROSBAG_ADAPTER_TYPE:
         raise ValueError(
-            "online-window-v2 refinement requires the Stage 1 transient input cache; "
-            "it will not replay a ROSBAG"
+            "ROSBAG input refinement requires the Stage 1 transient input cache; "
+            "the adapter is single-use and will not replay a ROSBAG"
         )
     resolved = config.input.create_adapter().preflight()
     assembler = CoreObservationAssembler(resolved.contract.canonical.sources)

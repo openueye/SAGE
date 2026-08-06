@@ -7,7 +7,6 @@ runtime:
 
 input:
   type: rosbag2
-  execution: online-window-v2
   rosbag: /home/haibo/Documents/Thesis/03_Datasets/001_Odin/Ferrari1
   calibration: /home/haibo/Documents/Thesis/03_Datasets/001_Odin/calibration.yaml
   allow_empty_image_frame_id: true

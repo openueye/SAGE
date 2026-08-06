@@ -140,24 +140,16 @@ omitted — never to a silently different value. The CLI carries run control
 only; it never overrides the bag, calibration, topics, or synchronization
 policy.
 
-### Online mapping and evaluation policy
+### ROSBAG input and evaluation policy
 
-New runs may opt into one-pass ROSBAG input:
+The `rosbag2` adapter is one-pass: it indexes header/row metadata first, sorts
+by effective header time, then keeps image/cloud payload reads inside one
+canonical-frame pass — so physical write order in the bag doesn't need to match
+sensor header order. For bags with an empty image `Header.frame_id`:
 
 ```yaml
 input:
   type: rosbag2
-  execution: online-window-v2   # frozen baseline stays batch-v1; don't retro-change a reproduction config
-```
-
-`online-window-v2` indexes header/row metadata first, sorts by effective
-header time, then keeps image/cloud payload reads inside one canonical-frame
-pass — so physical write order in the bag doesn't need to match sensor header
-order. For bags with an empty image `Header.frame_id`:
-
-```yaml
-input:
-  execution: online-window-v2
   allow_empty_image_frame_id: true   # only an empty frame ID is accepted; a wrong one still errors
 ```
 
@@ -188,9 +180,9 @@ fusion. Baseline policy:
 - centered five-scan fusion window, nearest-depth z-buffering, conflict rejection;
 - depth limits 0.1 m–200 m; evaluation over every accepted canonical frame.
 
-`batch-v1` runs a full preflight before mapping: bag schema, declared topics,
-message types, frame IDs, synchronization plan, calibration, projection
-coverage, CUDA, renderer, SPNet, and metric dependencies.
+ROSBAG input runs a one-pass preflight: static topic, calibration and compact
+header-index checks at startup, then synchronization, fusion, projection and
+coverage checks resolved while canonical frames are consumed exactly once.
 
 ## Preflight and end-to-end training
 

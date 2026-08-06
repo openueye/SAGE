@@ -7,7 +7,6 @@ import sqlite3
 import numpy as np
 import pytest
 
-from sage.input.rosbag import GenericRosbagAdapter
 from sage.input.rosbag.online_adapter import OnlineRosbagAdapter
 from sage.input.rosbag.calibration import ImageRectifier, load_calibration
 from sage.input.rosbag.decoder import (
@@ -17,7 +16,7 @@ from sage.input.rosbag.decoder import (
 )
 from sage.input.rosbag.fusion import select_fused_depth
 from sage.input.rosbag.projection import project_to_depth
-from sage.input.rosbag.reader import MessageLocator, OnlineRosbagReader, RosbagReader
+from sage.input.rosbag.reader import MessageLocator, OnlineRosbagReader
 from sage.input.rosbag.spec import FusionSpec, SynchronizationSpec
 from sage.input.rosbag.synchronizer import _associate_lidar
 from sage.input.rosbag.transforms import (
@@ -154,17 +153,13 @@ def test_online_reader_orders_events_by_header_time_not_bag_write_time(tmp_path)
 
 
 def test_online_adapter_streams_frames_from_async_write_order(tmp_path) -> None:
-    from dataclasses import replace
-
     spec = fixtures.synthetic_input(tmp_path)
     database = next(spec.rosbag_path.glob("*.db3"))
     with sqlite3.connect(database) as connection:
         connection.execute("UPDATE messages SET timestamp = rowid")
         connection.commit()
 
-    resolved = OnlineRosbagAdapter(
-        replace(spec, execution="online-window-v2")
-    ).preflight()
+    resolved = OnlineRosbagAdapter(spec).preflight()
     frames = list(resolved.frames())
 
     assert len(frames) == fixtures.FRAME_COUNT - 4
@@ -264,7 +259,7 @@ def test_fusion_median_zbuffer_avoids_nearest_order_statistic() -> None:
 
 
 def test_fused_never_overlaps_center_and_records_support_and_age(tmp_path) -> None:
-    resolved = GenericRosbagAdapter(synthetic_input(tmp_path)).preflight()
+    resolved = OnlineRosbagAdapter(synthetic_input(tmp_path)).preflight()
     frames = list(resolved.frames())
     assert frames
     for frame in frames:
@@ -279,10 +274,10 @@ def test_fused_never_overlaps_center_and_records_support_and_age(tmp_path) -> No
 
 
 def test_conflicting_history_is_rejected_rather_than_averaged(tmp_path) -> None:
-    tight = GenericRosbagAdapter(synthetic_input(
+    tight = OnlineRosbagAdapter(synthetic_input(
         tmp_path / "tight", fusion=FusionSpec(conflict_threshold_m=1e-6),
     )).preflight()
-    loose = GenericRosbagAdapter(synthetic_input(
+    loose = OnlineRosbagAdapter(synthetic_input(
         tmp_path / "loose", fusion=FusionSpec(conflict_threshold_m=10.0),
     )).preflight()
     tight_fused = sum(frame.lidar_fused.valid_pixels for frame in tight.frames())
@@ -330,10 +325,11 @@ def test_rectifier_output_matches_the_declared_canonical_grid(tmp_path) -> None:
 
 
 def test_preflight_freezes_accepted_frames_and_reports_rejections(tmp_path) -> None:
-    resolved = GenericRosbagAdapter(synthetic_input(tmp_path)).preflight()
+    resolved = OnlineRosbagAdapter(synthetic_input(tmp_path)).preflight()
+    frames = list(resolved.frames())
     canonical = resolved.contract.canonical
     # A centered window of five drops two frames at each end.
-    assert canonical.frame_count == fixtures.FRAME_COUNT - 4
+    assert canonical.frame_count == len(frames) == fixtures.FRAME_COUNT - 4
     assert resolved.report.accepted_frames == canonical.frame_count
     assert {frame.reason for frame in resolved.report.rejected_frames} == {
         "incomplete-fusion-window",
@@ -343,9 +339,7 @@ def test_preflight_freezes_accepted_frames_and_reports_rejections(tmp_path) -> N
 
 
 def test_online_adapter_maps_during_its_only_bag_pass_and_freezes_at_eof(tmp_path) -> None:
-    from dataclasses import replace
-
-    spec = replace(synthetic_input(tmp_path), execution="online-window-v2")
+    spec = synthetic_input(tmp_path)
     resolved = OnlineRosbagAdapter(spec).preflight()
 
     assert resolved.contract.canonical.frame_count is None
@@ -368,12 +362,7 @@ def test_online_adapter_maps_during_its_only_bag_pass_and_freezes_at_eof(tmp_pat
 
 
 def test_online_adapter_rejects_empty_image_frame_id_without_opt_in(tmp_path) -> None:
-    from dataclasses import replace
-
-    spec = replace(
-        synthetic_input(tmp_path, image_frame_id=""),
-        execution="online-window-v2",
-    )
+    spec = synthetic_input(tmp_path, image_frame_id="")
 
     with pytest.raises(ValueError, match="Image header.frame_id"):
         list(OnlineRosbagAdapter(spec).preflight().frames())
@@ -385,7 +374,6 @@ def test_online_adapter_allows_empty_image_frame_id_when_explicitly_configured(t
     spec = synthetic_input(
         tmp_path,
         image_frame_id="",
-        execution="online-window-v2",
         allow_empty_image_frame_id=True,
     )
     resolved = OnlineRosbagAdapter(spec).preflight()
@@ -396,33 +384,8 @@ def test_online_adapter_allows_empty_image_frame_id_when_explicitly_configured(t
     assert resolved.contract.adapter_details["allow_empty_image_frame_id"] is True
 
 
-def test_online_adapter_matches_the_batch_canonical_frames(tmp_path) -> None:
-    from dataclasses import replace
-
-    batch = GenericRosbagAdapter(synthetic_input(tmp_path)).preflight()
-    online = OnlineRosbagAdapter(
-        replace(synthetic_input(tmp_path / "online"), execution="online-window-v2")
-    ).preflight()
-
-    batch_frames = list(batch.frames())
-    online_frames = list(online.frames())
-
-    assert len(online_frames) == len(batch_frames)
-    for actual, expected in zip(online_frames, batch_frames):
-        assert actual.frame_index == expected.frame_index
-        assert actual.timestamp_ns == expected.timestamp_ns
-        np.testing.assert_allclose(actual.image_rgb, expected.image_rgb)
-        np.testing.assert_allclose(actual.reference_from_camera, expected.reference_from_camera)
-        np.testing.assert_allclose(actual.lidar_center.depth_m, expected.lidar_center.depth_m)
-        np.testing.assert_array_equal(actual.lidar_center.valid_mask, expected.lidar_center.valid_mask)
-        assert actual.lidar_fused is not None and expected.lidar_fused is not None
-        np.testing.assert_allclose(actual.lidar_fused.depth_m, expected.lidar_fused.depth_m)
-
-
 def test_online_associated_state_discards_past_fusion_candidates(tmp_path) -> None:
-    from dataclasses import replace
-
-    spec = replace(synthetic_input(tmp_path), execution="online-window-v2")
+    spec = synthetic_input(tmp_path)
     associated = {index: None for index in range(12)}
 
     OnlineRosbagAdapter._trim_associated(
@@ -437,7 +400,7 @@ def test_online_associated_state_discards_past_fusion_candidates(tmp_path) -> No
 
 
 def test_summary_lines_does_not_replay_canonical_frames(tmp_path) -> None:
-    resolved = GenericRosbagAdapter(synthetic_input(tmp_path)).preflight()
+    resolved = OnlineRosbagAdapter(synthetic_input(tmp_path)).preflight()
     original_frames = resolved._frames
     replay_calls = 0
 
@@ -542,15 +505,14 @@ def test_preflight_rejects_a_topic_whose_frame_contradicts_the_calibration(tmp_p
     from dataclasses import replace
 
     with pytest.raises(ValueError, match="does not match the declared points_frame"):
-        GenericRosbagAdapter(replace(spec, points_frame="reference_frame")).preflight()
+        list(OnlineRosbagAdapter(replace(spec, points_frame="reference_frame")).preflight().frames())
 
 
 def test_reader_rejects_an_unsupported_message_type(tmp_path) -> None:
     spec = synthetic_input(tmp_path)
-    from dataclasses import replace
 
     with pytest.raises(ValueError, match="Unsupported lidar message type"):
-        RosbagReader(
+        OnlineRosbagReader(
             spec.rosbag_path,
             topics={
                 "lidar": spec.image_topic,
@@ -566,16 +528,18 @@ def test_missing_topic_is_named_explicitly(tmp_path) -> None:
 
     spec = synthetic_input(tmp_path)
     with pytest.raises(ValueError, match="/does-not-exist"):
-        GenericRosbagAdapter(replace(spec, lidar_topic="/does-not-exist")).preflight()
+        OnlineRosbagAdapter(replace(spec, lidar_topic="/does-not-exist")).preflight()
 
 
 def test_raw_image_topic_produces_the_same_canonical_frames(tmp_path) -> None:
-    compressed = GenericRosbagAdapter(
+    compressed = OnlineRosbagAdapter(
         synthetic_input(tmp_path / "compressed", image_encoding="compressed")
     ).preflight()
-    raw = GenericRosbagAdapter(
+    raw = OnlineRosbagAdapter(
         synthetic_input(tmp_path / "raw", image_encoding="raw")
     ).preflight()
+    list(compressed.frames())
+    list(raw.frames())
     assert (
         compressed.identities.canonical_sequence_identity
         == raw.identities.canonical_sequence_identity

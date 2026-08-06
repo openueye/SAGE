@@ -27,12 +27,16 @@ from ..contract import (
 from ..frame import FrameInputs, FrameMetadata
 from ..identity import canonical_json_sha256, file_sha256
 from ..preflight import PreflightReport, RejectedFrame
-from .adapter import LIDAR_MOTION_COMPENSATION
 from .calibration import Calibration, ImageRectifier, load_calibration
 from .decoder import compressed_image_codec, decode_image_message, pointcloud_layout
 from .fusion import build_observations
 from .reader import MessageLocator, OnlineMessage, OnlineRosbagReader
-from .spec import ADAPTER_TYPE, EXECUTION_ONLINE_WINDOW_V2, RosbagInputSpec
+from .spec import (
+    ADAPTER_TYPE,
+    EXECUTION_ONLINE_WINDOW_V2,
+    LIDAR_MOTION_COMPENSATION,
+    RosbagInputSpec,
+)
 from .synchronizer import AssociatedFrame, _associate_lidar
 from .transforms import PoseSample, interpolate_pose, pose_matrix
 
@@ -74,8 +78,6 @@ class OnlineRosbagAdapter:
     def __init__(self, spec: RosbagInputSpec) -> None:
         if not isinstance(spec, RosbagInputSpec):
             raise ValueError("OnlineRosbagAdapter requires a RosbagInputSpec")
-        if spec.execution != EXECUTION_ONLINE_WINDOW_V2:
-            raise ValueError("OnlineRosbagAdapter requires execution=online-window-v2")
         self._spec = spec
 
     def preflight(self) -> StreamingResolvedInput:
