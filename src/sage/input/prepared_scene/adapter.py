@@ -130,8 +130,10 @@ class PreparedSceneAdapter:
         )
         # The published chain folds each record's asset hashes and its K/pose
         # fields, so it needs no decoding.  Decoded content is verified exactly
-        # once, by the frame pass, which must re-derive the manifest's sequence
-        # identity (pre-seeded below) or raise.
+        # once, by the frame pass; the manifest's claimed sequence identity is
+        # deliberately NOT pre-seeded, so a consumer that asks for the identity
+        # gets it recomputed from the actual frames (ResolvedInput replays),
+        # never trusted from the manifest.
         chain = bytes(32)
         for record in records:
             _verify_assets(root, manifest, record)
@@ -161,9 +163,6 @@ class PreparedSceneAdapter:
                 "provenance": dict(manifest.provenance),
             }),
             _frames=frames,
-            # The manifest's sequence identity is the frozen contract for this
-            # scene; ResolvedInput.frames() settles on it without replay.
-            _sequence_identity=manifest.canonical_sequence_identity,
         )
 
     def _records(self, root: Path, manifest: SceneManifest) -> list[dict[str, object]]:

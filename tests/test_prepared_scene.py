@@ -126,6 +126,18 @@ def test_an_old_prepared_scene_is_rejected_without_migration(tmp_path) -> None:
         PreparedSceneAdapter(scene).preflight()
 
 
+def test_sequence_identity_is_recomputed_not_trusted_from_the_manifest(tmp_path) -> None:
+    _, scene, _ = _export(tmp_path)
+    manifest_path = scene / MANIFEST_NAME
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    true_identity = manifest["canonical_sequence_identity"]
+    manifest["canonical_sequence_identity"] = "f" * 64
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    replayed = PreparedSceneAdapter(scene).preflight()
+    assert replayed.identities.canonical_sequence_identity == true_identity
+
+
 def test_asset_paths_may_not_escape_the_scene(tmp_path) -> None:
     _, scene, _ = _export(tmp_path)
     frames_path = scene / "frames.jsonl"
