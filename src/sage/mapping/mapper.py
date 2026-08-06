@@ -436,7 +436,12 @@ class MappingEngine:
                         descriptors=descriptors_for_types(model.source_types),
                     )
                 quality = None
-                if self.metric_evaluator is not None:
+                # LPIPS/SSIM/PSNR re-run two AlexNet forwards per commit for
+                # pure diagnostics; sample them every metrics_every commits
+                # instead.  psnr/ssim/lpips stay None on the skipped commits.
+                if self.metric_evaluator is not None and (
+                    (mapping_commit_number - 1) % self.config.metrics_every == 0
+                ):
                     with torch.no_grad():
                         quality = self.metric_evaluator(
                             final_output.rgb,

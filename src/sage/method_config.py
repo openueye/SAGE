@@ -354,7 +354,8 @@ class SageMethodConfig:
                 evaluation_hit_target_fused=evaluation["hit_target_fused"],
                 **_optional_kwargs(self.mapping, {
                     "map_every", "keyframe_every", "iterations",
-                    "prune_every", "prune_stop_after", "learning_rates",
+                    "prune_every", "prune_stop_after", "metrics_every",
+                    "learning_rates",
                 }),
             ),
             gaussian_initialization=GaussianInitializationConfig(**{

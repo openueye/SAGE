@@ -314,6 +314,7 @@ class MappingConfig:
     iterations: int = 90
     prune_every: int = 30
     prune_stop_after: int = 90
+    metrics_every: int = 10
     learning_rates: dict[str, float] | None = None
     optimization_variant: str = GLOBAL_CURRENT_ANCHORED_VARIANT
     evaluation_depth_policy: str = ALPHA_NORMALIZED_DEPTH_POLICY
@@ -348,7 +349,7 @@ class MappingConfig:
             raise ValueError(
                 f"SAGE-GS v1 requires optimization_variant={GLOBAL_CURRENT_ANCHORED_VARIANT}"
             )
-        if any(value < 1 for value in (self.map_every, self.keyframe_every, self.iterations)):
+        if any(value < 1 for value in (self.map_every, self.keyframe_every, self.iterations, self.metrics_every)):
             raise ValueError("Mapping intervals and iterations must be positive")
         if self.prune_every < 1 or self.prune_stop_after < 0:
             raise ValueError("Pruning schedule is invalid")
