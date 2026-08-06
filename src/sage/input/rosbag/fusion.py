@@ -116,7 +116,9 @@ def build_observations(
         position for position, member in enumerate(members)
         if member.candidate_index == frame.candidate_index
     )
-    center_depth = stack[center_position].copy()
+    # The slice is a view into `stack`; DepthObservation freezes a fresh copy,
+    # so no independent .copy() is needed here.
+    center_depth = stack[center_position]
     center_valid = center_depth > 0
     center = DepthObservation(center_depth, center_valid)
     statistics["center_valid_pixels"] = int(center_valid.sum())
