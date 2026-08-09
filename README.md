@@ -86,7 +86,7 @@ Calibration belongs to the capture rig, not an individual Scene. Convert a
 rig's `cam_in_ex.txt` once per rig:
 
 ```bash
-conda run --no-capture-output -n sage python tools/convert_calibration.py \
+conda run --no-capture-output -n sage python ../../02_Datasets/tools/convert_calibration.py \
   --source cam_in_ex.txt --output calibration.yaml \
   --reference-frame odom --pose-frame odin1_base_link \
   --lidar-frame odin1_base_link --camera-frame camera --output-size 800 648
